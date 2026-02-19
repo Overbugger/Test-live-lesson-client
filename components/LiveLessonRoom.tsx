@@ -3,21 +3,15 @@
 import {
   LiveKitRoom,
   VideoConference,
-  GridLayout,
-  ParticipantTile,
   RoomAudioRenderer,
-  ControlBar,
-  useTracks,
-  TrackReferenceOrPlaceholder,
 } from "@livekit/components-react";
 import "@livekit/components-styles";
-import { Track } from "livekit-client";
 import { QuizOverlay } from "./QuizOverlay";
 import { HostControls } from "./HostControls";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LessonSummaryView } from "./LessonSummaryView";
-import { useSocket } from "../hooks/useSocket";
+import { LessonSocketProvider, useLessonSocket } from "../contexts/LessonSocketContext";
 
 interface LiveLessonRoomProps {
   token: string;
@@ -25,30 +19,19 @@ interface LiveLessonRoomProps {
   isHost: boolean;
 }
 
-const MeetingView = ({ lessonId, isHost, onLessonEnd }: { lessonId: string, isHost: boolean, onLessonEnd: () => void }) => {
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
-  
+export const LiveLessonRoom = ({ token, lessonId, isHost }: LiveLessonRoomProps) => {
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <GridLayout tracks={tracks} style={{ height: 'calc(100% - 60px)' }}>
-        <ParticipantTile />
-      </GridLayout>
-      <ControlBar variation="minimal" />
-      
-      {/* Quiz Overlay Positioned Absolutely - Only for participants */}
-      {!isHost && <QuizOverlay lessonId={lessonId} />}
-      
-      {/* Host Controls */}
-      {isHost && <HostControls lessonId={lessonId} onLessonEnd={onLessonEnd} />}
-    </div>
+    <LessonSocketProvider lessonId={lessonId}>
+      <LiveLessonRoomContent token={token} lessonId={lessonId} isHost={isHost} />
+    </LessonSocketProvider>
   );
 };
 
-export const LiveLessonRoom = ({ token, lessonId, isHost }: LiveLessonRoomProps) => {
+const LiveLessonRoomContent = ({ token, lessonId, isHost }: LiveLessonRoomProps) => {
   const [connect, setConnect] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const router = useRouter();
-  const { lessonEnded } = useSocket(lessonId);
+  const { lessonEnded } = useLessonSocket();
 
   useEffect(() => {
     // Connect after mount to avoid hydration mismatch
@@ -99,7 +82,14 @@ export const LiveLessonRoom = ({ token, lessonId, isHost }: LiveLessonRoomProps)
       }}
       className="h-screen w-screen relative bg-gray-950"
     >
-      <MeetingView lessonId={lessonId} isHost={isHost} onLessonEnd={() => setShowSummary(true)} />
+      {/* Use VideoConference - handles screen sharing, controls, and layouts automatically */}
+      <VideoConference />
+      
+      {/* Quiz Overlay - Only for participants */}
+      {!isHost && <QuizOverlay lessonId={lessonId} />}
+      
+      {/* Host Controls */}
+      {isHost && <HostControls lessonId={lessonId} onLessonEnd={() => setShowSummary(true)} />}
       
       {/* Essential Audio Renderer */}
       <RoomAudioRenderer />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useSocket } from "../hooks/useSocket";
+import { useLessonSocket } from "../contexts/LessonSocketContext";
 
 interface HostControlsProps {
   lessonId: string;
@@ -11,12 +11,21 @@ interface HostControlsProps {
 type QuizType = "OBJECTIVE" | "TRUE_FALSE" | "FILL_IN_THE_BLANK";
 
 export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
-  const { currentQuiz, quizResult, answerCount, leaderboard } = useSocket(lessonId);
+  const { currentQuiz, quizResult, answerCount, leaderboard, sessionTitle: activeSessionTitle, sessionId: contextSessionId } = useLessonSocket();
   const [isOpen, setIsOpen] = useState(false);
   const [sessionTitle, setSessionTitle] = useState("");
   const [defaultSessionTimer, setDefaultSessionTimer] = useState(30);
-  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   
+  // Use contextSessionId as the source of truth for the active session
+  const currentSessionId = contextSessionId;
+  
+  // Sync local sessionTitle with activeSessionTitle when session starts
+  useEffect(() => {
+    if (activeSessionTitle && !sessionTitle) {
+      setSessionTitle(activeSessionTitle);
+    }
+  }, [activeSessionTitle]);
+
   // Quiz Form State
   const [type, setType] = useState<QuizType>("OBJECTIVE");
   const [question, setQuestion] = useState("");
@@ -66,14 +75,14 @@ export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
 
       return () => clearInterval(timer);
     }
-  }, [currentQuiz?.id, !!quizResult]); // Only re-run when queston changes or result appears
+  }, [currentQuiz?.id, !!quizResult]); // Only re-run when question changes or result appears
 
 
   const handleStartSession = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     try {
-      const response = await fetch(process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql", {
+      await fetch(process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -91,10 +100,7 @@ export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
           }
         })
       });
-      const result = await response.json();
-      if (result.data?.startLiveQuizSession) {
-        setCurrentSessionId(result.data.startLiveQuizSession.id);
-      }
+      // The sessionId will be updated via the socket "session:started" event
     } catch (err) {
       console.error(err);
     } finally {
@@ -179,7 +185,8 @@ export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
     
     setIsLoading(true);
     try {
-      await fetch(process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql", {
+      console.log("🏁 Ending quiz session:", currentSessionId);
+      const response = await fetch(process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -192,11 +199,17 @@ export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
           variables: { sessionId: currentSessionId }
         })
       });
-      // Reset to allow starting a new session
-      setCurrentSessionId(null);
-      setSessionTitle("");
+      
+      const result = await response.json();
+      if (result.errors) {
+        alert("Error ending session: " + result.errors[0].message);
+      } else {
+        // Reset local sessionTitle state
+        setSessionTitle("");
+      }
     } catch (err) {
-      console.error(err);
+      console.error("Failed to end session:", err);
+      alert("Network error: Failed to end session.");
     } finally {
       setIsLoading(false);
     }
@@ -267,51 +280,51 @@ export const HostControls = ({ lessonId, onLessonEnd }: HostControlsProps) => {
            </div>
 
            {!currentSessionId ? (
-             <div className="space-y-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="font-black text-2xl text-black tracking-tighter">Start a Quiz</h3>
-                  <button onClick={() => setIsOpen(false)} className="bg-gray-100 p-2 rounded-full text-gray-500 hover:text-black transition">✕</button>
-                </div>
-                <p className="text-gray-500 text-sm">Group your questions into a session with a persistent leaderboard.</p>
-                <form onSubmit={handleStartSession} className="space-y-4">
-                  <input
-                    className={inputClasses}
-                    placeholder="e.g. Weekly Math Challenge"
-                    value={sessionTitle}
-                    onChange={(e) => setSessionTitle(e.target.value)}
-                    required
-                  />
-                  <div>
-                    <label className={labelClasses}>Default Timer (sec)</label>
-                    <input
-                      type="number"
-                      className={inputClasses}
-                      value={defaultSessionTimer}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setDefaultSessionTimer(val);
-                        setDuration(val);
-                      }}
-                      min="10"
-                      max="300"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full bg-black text-white py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-gray-800 transition shadow-xl"
-                  >
-                    {isLoading ? "Starting..." : "Begin Session"}
-                  </button>
-                </form>
-             </div>
+              <div className="space-y-6">
+                 <div className="flex justify-between items-center">
+                   <h3 className="font-black text-2xl text-black tracking-tighter">Start a Quiz</h3>
+                   <button onClick={() => setIsOpen(false)} className="bg-gray-100 p-2 rounded-full text-gray-500 hover:text-black transition">✕</button>
+                 </div>
+                 <p className="text-gray-500 text-sm">Group your questions into a session with a persistent leaderboard.</p>
+                 <form onSubmit={handleStartSession} className="space-y-4">
+                   <input
+                     className={inputClasses}
+                     placeholder="e.g. Weekly Math Challenge"
+                     value={sessionTitle}
+                     onChange={(e) => setSessionTitle(e.target.value)}
+                     required
+                   />
+                   <div>
+                     <label className={labelClasses}>Default Timer (sec)</label>
+                     <input
+                       type="number"
+                       className={inputClasses}
+                       value={defaultSessionTimer}
+                       onChange={(e) => {
+                         const val = Number(e.target.value);
+                         setDefaultSessionTimer(val);
+                         setDuration(val);
+                       }}
+                       min="10"
+                       max="300"
+                     />
+                   </div>
+                   <button
+                     type="submit"
+                     disabled={isLoading}
+                     className="w-full bg-black text-white py-4 rounded-2xl font-black uppercase tracking-widest hover:bg-gray-800 transition shadow-xl"
+                   >
+                     {isLoading ? "Starting..." : "Begin Session"}
+                   </button>
+                 </form>
+              </div>
            ) : (
              <div className="space-y-8 h-full flex flex-col">
                 <div className="flex-1 space-y-8">
                   {/* Session Header */}
                   <div className="flex justify-between items-start">
                     <div>
-                        <h3 className="font-black text-xl text-black tracking-tighter">{sessionTitle}</h3>
+                        <h3 className="font-black text-xl text-black tracking-tighter">{activeSessionTitle || sessionTitle}</h3>
                         <p className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full inline-block mt-1 uppercase">Session in progress</p>
                     </div>
                     <button onClick={handleEndSession} className="text-orange-500 text-xs font-black uppercase hover:underline">End Quiz Session</button>

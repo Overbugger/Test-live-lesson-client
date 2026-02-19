@@ -37,6 +37,9 @@ export const useSocket = (lessonId: string) => {
   const [answerCount, setAnswerCount] = useState<number>(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [lessonEnded, setLessonEnded] = useState(false);
+  const [sessionActive, setSessionActive] = useState(false);
+  const [sessionTitle, setSessionTitle] = useState<string>("");
+  const [nextQuestionCountdown, setNextQuestionCountdown] = useState<number>(0);
   
   useEffect(() => {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001";
@@ -52,11 +55,23 @@ export const useSocket = (lessonId: string) => {
       socketInstance.emit("join-lesson", lessonId);
     });
 
+    socketInstance.on("session:started", (data: { sessionId: string; title: string }) => {
+      console.log("Session started:", data);
+      setSessionActive(true);
+      setSessionTitle(data.title);
+    });
+
+    socketInstance.on("quiz:countdown", (data: { seconds: number; nextQuestionPreview: string }) => {
+      setNextQuestionCountdown(data.seconds);
+    });
+
     socketInstance.on("quiz:question", (quiz: Quiz) => {
       console.log("Received active quiz:", quiz);
       setCurrentQuiz(quiz);
       setQuizResult(null);
       setAnswerCount(0);
+      setSessionActive(true);
+      setNextQuestionCountdown(0);
     });
 
     socketInstance.on("quiz:answer_update", (data: { quizId: string; answerCount: number }) => {
@@ -78,6 +93,8 @@ export const useSocket = (lessonId: string) => {
        setLeaderboard(data.leaderboard);
        setCurrentQuiz(null);
        setQuizResult(null);
+       setSessionActive(false);
+       setSessionTitle("");
     });
 
     socketInstance.on("quiz:session_closed", (data: { sessionId: string; leaderboard: LeaderboardEntry[] }) => {
@@ -88,6 +105,8 @@ export const useSocket = (lessonId: string) => {
        setLessonEnded(true);
        setCurrentQuiz(null);
        setQuizResult(null);
+       setSessionActive(false);
+       setSessionTitle("");
     });
 
     setSocket(socketInstance);
@@ -97,5 +116,5 @@ export const useSocket = (lessonId: string) => {
     };
   }, [lessonId]);
 
-  return { socket, currentQuiz, quizResult, answerCount, leaderboard, lessonEnded };
+  return { socket, currentQuiz, quizResult, answerCount, leaderboard, lessonEnded, sessionActive, sessionTitle, nextQuestionCountdown };
 };

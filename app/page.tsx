@@ -26,10 +26,13 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<{ name: string; role: string } | null>(null);
 
+  let apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql";
+  console.log(apiUrl);
+
   useEffect(() => {
     const checkSession = async () => {
       try {
-        const response = await fetch(process.env.NEXT_PUBLIC_API_URL || "http://localhost:4001/graphql", {
+        const response = await fetch(apiUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
